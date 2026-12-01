@@ -212,7 +212,7 @@ function telaInicio() {
   });
   contas('Cheques').forEach(c => {
     const ch = ls.filter(l => l.conta === c.nome && ehChequeRecebido(l) && (l.sit === 'Em caixa' || l.sit === 'Depositado'));
-    const vencidos = ch.filter(l => l.bomPara <= h).length;
+    const vencidos = ch.filter(l => l.sit === 'Em caixa' && l.bomPara <= h).length; // depositado já foi pro banco
     html += '<button class="card" type="button" data-ir="cheques"><span class="k">' + esc(c.nome) + '<span class="tagtipo" style="background:var(--entra-soft);color:var(--entra)">cheques</span></span>' +
       '<span class="v num">' + brl(saldoConta(c, ls)) + '</span><span class="s">' + ch.length + ' cheque' + (ch.length === 1 ? '' : 's') +
       (vencidos ? ' · <b style="color:var(--warn)">' + vencidos + ' já pode' + (vencidos === 1 ? '' : 'm') + ' depositar</b>' : '') + '</span></button>';
