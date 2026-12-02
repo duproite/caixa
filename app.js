@@ -30,8 +30,19 @@ let enviando = false;
 let form = null;        // estado do formulário de lançamento
 let filtroPagar = 'aberto';
 const filtro = { mes: hoje().slice(0, 7), conta: '', cat: '', sub: '', q: '' };
-const filtroP = { forma: '', cat: '', sub: '', q: '' }; // filtros da tela A pagar
+const filtroP = { forma: '', cat: '', sub: '', q: '', de: '', ate: '' }; // filtros da tela A pagar (de/até = vencimento)
 let filtroCli = '';      // filtro de cliente na tela Cheques
+const filtroChData = { de: '', ate: '' }; // intervalo do "bom para" na tela Cheques
+const noIntervalo = (iso, f) => (!f.de || (iso || '') >= f.de) && (!f.ate || (iso || '') <= f.ate);
+function camposData(pre, rotulo, f) {
+  return '<div class="field"><label class="label" for="' + pre + 'De">' + rotulo + ' de</label><input class="input" type="date" id="' + pre + 'De" value="' + esc(f.de) + '"></div>' +
+    '<div class="field"><label class="label" for="' + pre + 'Ate">até</label><input class="input" type="date" id="' + pre + 'Ate" value="' + esc(f.ate) + '"></div>';
+}
+function ligarDatas(v, pre, f, redesenhar) {
+  const de = v.querySelector('#' + pre + 'De'), ate = v.querySelector('#' + pre + 'Ate');
+  de.addEventListener('change', () => { f.de = de.value; if (f.de && (!f.ate || f.ate < f.de)) f.ate = f.ate && f.ate >= f.de ? f.ate : f.de; redesenhar(); });
+  ate.addEventListener('change', () => { f.ate = ate.value; if (f.ate && f.de && f.de > f.ate) f.de = f.ate; redesenhar(); });
+}
 let filtroCheque = 'caixa';
 let mesResumo = hoje().slice(0, 7);
 
@@ -488,11 +499,12 @@ function telaPagar() {
   if (filtroP.sub && subsUsadas.indexOf(filtroP.sub) < 0) filtroP.sub = '';
   if (filtroP.forma && formasUsadas.indexOf(filtroP.forma) < 0) filtroP.forma = '';
   const q = filtroP.q.trim().toLowerCase();
-  const filtrando = !!(filtroP.forma || filtroP.cat || q);
+  const filtrando = !!(filtroP.forma || filtroP.cat || q || filtroP.de || filtroP.ate);
   const todas = tudo.filter(t =>
     (!filtroP.forma || t.forma === filtroP.forma) &&
     (!filtroP.cat || t.cat === filtroP.cat) &&
     (!filtroP.sub || t.sub === filtroP.sub) &&
+    noIntervalo(t.venc, filtroP) &&
     (!q || [t.desc, t.cat, t.sub, t.forma, t.doc, t.por, String(t.valor).replace('.', ',')].join(' ').toLowerCase().includes(q)));
   const abertas = todas.filter(t => t.sit === 'Aberto');
   const soma = a => a.reduce((x, t) => x + t.valor, 0);
@@ -511,7 +523,8 @@ function telaPagar() {
     '<select class="input" id="pfForma" aria-label="Forma de pagamento">' + opts(formasUsadas, filtroP.forma, 'Todas as formas') + '</select>' +
     '<select class="input" id="pfCat" aria-label="Categoria">' + opts(catsUsadas, filtroP.cat, 'Todas as categorias') + '</select>' +
     (subsUsadas.length ? '<select class="input full" id="pfSub" aria-label="Subcategoria">' + opts(subsUsadas, filtroP.sub, 'Todas as subcategorias') + '</select>' : '') +
-    '<input class="input full" id="pfQ" placeholder="Buscar (fornecedor, nº, valor)" value="' + esc(filtroP.q) + '" autocomplete="off"></div>';
+    '<input class="input full" id="pfQ" placeholder="Buscar (fornecedor, nº, valor)" value="' + esc(filtroP.q) + '" autocomplete="off"></div>' +
+    '<div class="filters">' + camposData('pf', 'Vence', filtroP) + '</div>';
   if (filtrando) html += '<div class="hint">Filtrado: ' + sel.length + ' conta' + (sel.length === 1 ? '' : 's') + ' · <b class="num">' +
     brl(sel.reduce((x, t) => x + (t.sit === 'Pago' ? t.valorPago : t.valor), 0)) + '</b>. Os totais acima também seguem o filtro.' +
     ' <button class="mini" type="button" id="pfLimpar" style="margin-left:6px">Limpar filtros</button></div>';
@@ -540,8 +553,9 @@ function telaPagar() {
   v.querySelector('#pfForma').addEventListener('change', e => { filtroP.forma = e.target.value; telaPagar(); });
   v.querySelector('#pfCat').addEventListener('change', e => { filtroP.cat = e.target.value; filtroP.sub = ''; telaPagar(); });
   const ps = v.querySelector('#pfSub'); if (ps) ps.addEventListener('change', e => { filtroP.sub = e.target.value; telaPagar(); });
-  const pl = v.querySelector('#pfLimpar'); if (pl) pl.addEventListener('click', () => { filtroP.forma = filtroP.cat = filtroP.sub = filtroP.q = ''; telaPagar(); });
+  const pl = v.querySelector('#pfLimpar'); if (pl) pl.addEventListener('click', () => { filtroP.forma = filtroP.cat = filtroP.sub = filtroP.q = filtroP.de = filtroP.ate = ''; telaPagar(); });
   ligarBusca(v, '#pfQ', x => { filtroP.q = x; }, telaPagar);
+  ligarDatas(v, 'pf', filtroP, telaPagar);
 }
 
 function formTitulo(t) {
@@ -651,7 +665,8 @@ function telaCheques() {
   const todosCh = lancs().filter(ehChequeRecebido).map(l => Object.assign(l, { sit: l.sit || 'Em caixa' }));
   const clientes = Array.from(new Set(todosCh.map(l => (l.desc || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   if (filtroCli && clientes.indexOf(filtroCli) < 0) filtroCli = '';
-  const todos = todosCh.filter(l => !filtroCli || (l.desc || '').trim() === filtroCli);
+  const todos = todosCh.filter(l => (!filtroCli || (l.desc || '').trim() === filtroCli) && noIntervalo(l.bomPara, filtroChData));
+  const filtrandoCh = !!(filtroCli || filtroChData.de || filtroChData.ate);
   const grupos = {
     caixa: { t: 'Em caixa', f: l => l.sit === 'Em caixa' || l.sit === 'Depositado' },
     compensados: { t: 'Compensados', f: l => l.sit === 'Compensado' },
@@ -669,8 +684,12 @@ function telaCheques() {
     '<div><div class="k">Até 7 dias</div><div class="v num">' + brl(sem7) + '</div></div>' +
     '<div><div class="k">Quantidade</div><div class="v num">' + emCaixa.length + '</div></div></div>' +
     '<div class="chips">' + Object.keys(grupos).map(k => '<button class="chip" type="button" data-g="' + k + '" aria-pressed="' + (k === filtroCheque) + '">' + grupos[k].t + '</button>').join('') + '</div>' +
-    '<div class="filters"><select class="input full" id="chCli" aria-label="Cliente">' + opts(clientes, filtroCli, 'Todos os clientes') + '</select></div>';
-  if (filtroCli) html += '<div class="hint">Só os cheques de <b>' + esc(filtroCli) + '</b>: ' + sel.length + ' nesta aba · <b class="num">' + brl(sel.reduce((s, l) => s + l.valor, 0)) + '</b>. Os totais acima também.</div>';
+    '<div class="filters"><select class="input full" id="chCli" aria-label="Cliente">' + opts(clientes, filtroCli, 'Todos os clientes') + '</select></div>' +
+    '<div class="filters">' + camposData('cf', 'Bom para', filtroChData) + '</div>';
+  if (filtrandoCh) html += '<div class="hint">Filtrado' + (filtroCli ? ' — <b>' + esc(filtroCli) + '</b>' : '') +
+    (filtroChData.de || filtroChData.ate ? ' — bom para ' + (filtroChData.de === filtroChData.ate ? dmy(filtroChData.de) : (filtroChData.de ? 'de ' + dmy(filtroChData.de) + ' ' : '') + (filtroChData.ate ? 'até ' + dmy(filtroChData.ate) : '')) : '') +
+    ': ' + sel.length + ' nesta aba · <b class="num">' + brl(sel.reduce((s, l) => s + l.valor, 0)) + '</b>. Os totais acima também.' +
+    ' <button class="mini" type="button" id="cfLimpar" style="margin-left:6px">Limpar filtros</button></div>';
   if (!sel.length) html += '<div class="emptybox">Nenhum cheque aqui.</div>';
   else {
     html += '<div class="list">' + sel.map(l => {
@@ -688,6 +707,8 @@ function telaCheques() {
   v.innerHTML = html;
   v.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { filtroCheque = b.dataset.g; telaCheques(); }));
   v.querySelector('#chCli').addEventListener('change', e => { filtroCli = e.target.value; telaCheques(); });
+  ligarDatas(v, 'cf', filtroChData, telaCheques);
+  const cl = v.querySelector('#cfLimpar'); if (cl) cl.addEventListener('click', () => { filtroCli = filtroChData.de = filtroChData.ate = ''; telaCheques(); });
   v.querySelectorAll('[data-ch]').forEach(b => b.addEventListener('click', () => acoesCheque(b.dataset.ch)));
   v.querySelector('#chNovo').addEventListener('click', () => { form = novoForm('Cheque'); irPara('lancar'); });
 }
