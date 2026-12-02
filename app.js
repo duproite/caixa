@@ -58,6 +58,7 @@ const T = r => ({ id: r[0], venc: r[1], valor: r[2], cat: r[3], sub: r[4], desc:
 const titulos = () => (D && D.pagar ? D.pagar.map(T) : []);
 const FORMAS = ['Boleto', 'Cheque emitido', 'Pix/transferência', 'Débito automático', 'Outro'];
 const isAdmin = () => D && D.usuario && D.usuario.perfil === 'Admin';
+const soConsulta = () => !!(D && D.usuario && D.usuario.perfil === 'Consulta'); // perfil só de leitura
 const online = () => navigator.onLine !== false;
 const ehChequeRecebido = l => l.tipo === 'Entrada' && conta(l.conta) && conta(l.conta).tipo === 'Cheques';
 
@@ -122,6 +123,7 @@ function guardar(dados) {
 
 /** Grava na planilha. Só com internet. Volta true se deu certo. */
 async function enviar(acao, corpo) {
+  if (soConsulta()) { toast('Seu acesso é só de consulta'); return false; }
   if (!online()) { toast('Sem internet — sem lançamentos agora, só consulta'); return false; }
   if (enviando) return false;
   enviando = true;
@@ -211,6 +213,9 @@ function render() {
   if (!chave) { mostrar('setup'); return; }
   $('#who').textContent = D && D.usuario ? D.usuario.nome : '';
   $('#btnCats').hidden = !isAdmin();
+  const tabL = document.querySelector('nav.tabs button[data-tab=lancar]'); if (tabL) tabL.hidden = soConsulta();
+  document.querySelector('nav.tabs').style.gridTemplateColumns = soConsulta() ? 'repeat(5,1fr)' : '';
+  if (soConsulta() && aba === 'lancar') aba = 'inicio';
   if (!D) { mostrar('inicio'); $('#v-inicio').innerHTML = '<div class="emptybox">Sem dados ainda. Conecte na internet e toque em atualizar.</div>'; return; }
   mostrar(aba);
   if (aba === 'categorias' && !isAdmin()) { aba = 'inicio'; mostrar(aba); }
@@ -257,7 +262,7 @@ function telaInicio() {
   html += '</div>';
 
   const ult = ls.filter(l => l.data <= h).sort((a, b) => (b.data + b.id).localeCompare(a.data + a.id)).slice(0, 8); // parcelas futuras ficam de fora
-  html += '<div class="btns"><button class="btn" type="button" data-ir="lancar" style="flex:1">+ Novo lançamento</button></div>';
+  if (!soConsulta()) html += '<div class="btns"><button class="btn" type="button" data-ir="lancar" style="flex:1">+ Novo lançamento</button></div>';
   html += '<h3>Últimos lançamentos</h3>' + (ult.length ? '<div class="list">' + ult.map(l => linhaHtml(l, true)).join('') + '</div>' : '<div class="emptybox">Nenhum lançamento ainda.</div>');
   const v = $('#v-inicio');
   v.innerHTML = html;
@@ -461,8 +466,8 @@ function detalhe(id) {
     (l.desc ? '<dt>Descrição</dt><dd>' + esc(l.desc) + '</dd>' : '') +
     '<dt>Lançado por</dt><dd>' + esc(l.por) + '</dd></dl>';
   if (travado) html += '<div class="hint">' + esc(travado) + '</div>';
-  else if (!meu) html += '<div class="hint">Só quem lançou (ou o Du) pode editar ou excluir.</div>';
-  const pode = meu && !travado && online();
+  else if (!meu && !soConsulta()) html += '<div class="hint">Só quem lançou (ou o Du) pode editar ou excluir.</div>';
+  const pode = meu && !travado && online() && !soConsulta();
   html += '<div class="btns">' + (pode ? '<button class="btn sm" id="dEdit" type="button">Editar</button><button class="btn sm ghost" id="dDel" type="button" style="color:var(--danger)">Excluir</button>' : '') +
     (cheque ? '<button class="btn sm ghost" id="dCheque" type="button">Ver em Cheques</button>' : '') +
     (doTitulo ? '<button class="btn sm ghost" id="dTit" type="button">Ver em A pagar</button>' : '') +
@@ -519,7 +524,7 @@ function telaPagar() {
     '<div class="s"><div class="k">Vencidas</div><div class="v num"' + (venc.length ? ' style="color:var(--danger)"' : '') + '>' + brl(soma(venc)) + '</div></div>' +
     '<div><div class="k">Próx. 7 dias</div><div class="v num">' + brl(soma(sem)) + '</div></div>' +
     '<div><div class="k">Total em aberto</div><div class="v num">' + brl(soma(abertas)) + '</div></div></div>' +
-    '<button class="btn" type="button" id="tNova"' + (online() ? '' : ' disabled') + '>+ Nova conta a pagar</button>' +
+    (soConsulta() ? '' : '<button class="btn" type="button" id="tNova"' + (online() ? '' : ' disabled') + '>+ Nova conta a pagar</button>') +
     '<div class="chips">' + Object.keys(grupos).map(k => '<button class="chip" type="button" data-g="' + k + '" aria-pressed="' + (k === filtroPagar) + '">' + grupos[k] + '</button>').join('') + '</div>' +
     '<div class="filters">' +
     '<select class="input" id="pfForma" aria-label="Forma de pagamento">' + opts(formasUsadas, filtroP.forma, 'Todas as formas') + '</select>' +
@@ -551,7 +556,7 @@ function telaPagar() {
   v.innerHTML = html;
   v.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { filtroPagar = b.dataset.g; telaPagar(); }));
   v.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => acoesTitulo(b.dataset.t)));
-  v.querySelector('#tNova').addEventListener('click', () => formTitulo(null));
+  const tn = v.querySelector('#tNova'); if (tn) tn.addEventListener('click', () => formTitulo(null));
   v.querySelector('#pfForma').addEventListener('change', e => { filtroP.forma = e.target.value; telaPagar(); });
   v.querySelector('#pfCat').addEventListener('change', e => { filtroP.cat = e.target.value; filtroP.sub = ''; telaPagar(); });
   const ps = v.querySelector('#pfSub'); if (ps) ps.addEventListener('change', e => { filtroP.sub = e.target.value; telaPagar(); });
@@ -618,7 +623,8 @@ function acoesTitulo(id) {
     '<dt>Forma</dt><dd>' + esc(t.forma) + (t.doc ? ' nº ' + esc(t.doc) : '') + '</dd>' +
     (t.sit === 'Pago' ? '<dt>Pago</dt><dd>' + dmy(t.pagoEm) + ' · ' + brl(t.valorPago) + ' · ' + esc(t.conta) + '</dd>' : '') +
     '<dt>Lançado por</dt><dd>' + esc(t.por) + '</dd></dl>';
-  if (!online()) html += '<div class="hint">Sem internet: só consulta.</div>';
+  if (soConsulta()) { /* só leitura */ }
+  else if (!online()) html += '<div class="hint">Sem internet: só consulta.</div>';
   else if (t.sit === 'Aberto') {
     html += '<div class="btns"><button class="btn sm" type="button" id="aPaguei">Paguei</button>' +
       (meu ? '<button class="btn sm ghost" type="button" id="aEdit">Editar</button><button class="btn sm ghost" type="button" id="aDel" style="color:var(--danger)">Excluir</button>' : '') + '</div><div id="aForm"></div>';
@@ -704,7 +710,7 @@ function telaCheques() {
         '<span class="a num Entrada">' + brl(l.valor) + '</span><span class="m">bom para ' + dmy(l.bomPara) + ' · recebido ' + dm(l.data) + (l.por ? ' · ' + esc(l.por) : '') + '</span><span class="r"></span></button>';
     }).join('') + '</div>';
   }
-  html += '<button class="btn ghost" type="button" id="chNovo">+ Lançar cheque recebido</button>';
+  if (!soConsulta()) html += '<button class="btn ghost" type="button" id="chNovo">+ Lançar cheque recebido</button>';
   const v = $('#v-cheques');
   v.innerHTML = html;
   v.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { filtroCheque = b.dataset.g; telaCheques(); }));
@@ -712,7 +718,7 @@ function telaCheques() {
   ligarDatas(v, 'cf', filtroChData, telaCheques);
   const cl = v.querySelector('#cfLimpar'); if (cl) cl.addEventListener('click', () => { filtroCli = filtroChData.de = filtroChData.ate = ''; telaCheques(); });
   v.querySelectorAll('[data-ch]').forEach(b => b.addEventListener('click', () => acoesCheque(b.dataset.ch)));
-  v.querySelector('#chNovo').addEventListener('click', () => { form = novoForm('Cheque'); irPara('lancar'); });
+  const cn = v.querySelector('#chNovo'); if (cn) cn.addEventListener('click', () => { form = novoForm('Cheque'); irPara('lancar'); });
 }
 
 function acoesCheque(id) {
@@ -723,7 +729,8 @@ function acoesCheque(id) {
   const lc = cats('Saída');
   let html = '<h3>Cheque de ' + brl(l.valor) + '</h3><dl class="kv"><dt>Bom para</dt><dd>' + dmy(l.bomPara) + '</dd><dt>Recebido</dt><dd>' + dmy(l.data) + '</dd>' +
     (l.desc ? '<dt>Descrição</dt><dd>' + esc(l.desc) + '</dd>' : '') + '<dt>Situação</dt><dd>' + esc(sit) + '</dd></dl>';
-  if (!online()) html += '<div class="hint">Sem internet: só consulta.</div>';
+  if (soConsulta()) { /* só leitura */ }
+  else if (!online()) html += '<div class="hint">Sem internet: só consulta.</div>';
   else if (sit === 'Em caixa' || sit === 'Depositado') {
     html += '<div class="btns">' + (sit === 'Em caixa' ? '<button class="btn sm ghost" type="button" data-a="depositar">Depositei</button>' : '') +
       '<button class="btn sm" type="button" data-a="compensar">Compensou</button>' +
