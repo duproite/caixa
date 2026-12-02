@@ -29,7 +29,9 @@ let aba = 'inicio';
 let enviando = false;
 let form = null;        // estado do formulário de lançamento
 let filtroPagar = 'aberto';
-const filtro = { mes: hoje().slice(0, 7), conta: '', cat: '', q: '' };
+const filtro = { mes: hoje().slice(0, 7), conta: '', cat: '', sub: '', q: '' };
+const filtroP = { forma: '', cat: '', sub: '', q: '' }; // filtros da tela A pagar
+let filtroCli = '';      // filtro de cliente na tela Cheques
 let filtroCheque = 'caixa';
 let mesResumo = hoje().slice(0, 7);
 
@@ -185,6 +187,10 @@ function linhaHtml(l, mostrarData) {
     '<span class="a num ' + esc(l.tipo) + '">' + sinal + brl(l.valor) + '</span>' +
     '<span class="m">' + esc(metaLinha(l)) + '</span>' +
     '<span class="r">' + (mostrarData ? dm(l.data) : esc(l.tipo === 'Transferência' ? 'transf.' : '')) + '</span></button>';
+}
+function ligarBusca(v, sel, aplicar, redesenhar) {
+  let t;
+  v.querySelector(sel).addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { aplicar(e.target.value); redesenhar(); const i = $(sel); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
 }
 function ligarLinhas(root) { root.querySelectorAll('.ln[data-id]').forEach(b => b.addEventListener('click', () => detalhe(b.dataset.id))); }
 
@@ -375,11 +381,15 @@ function telaExtrato() {
   const ls = lancs();
   const meses = Array.from(new Set(ls.map(l => l.data.slice(0, 7)).concat([hoje().slice(0, 7)]))).sort().reverse();
   const todasCats = Array.from(new Set(ls.filter(l => l.cat).map(l => l.cat))).sort();
+  if (filtro.cat && todasCats.indexOf(filtro.cat) < 0) { filtro.cat = ''; filtro.sub = ''; }
+  const subsCat = filtro.cat ? Array.from(new Set(ls.filter(l => l.cat === filtro.cat && l.sub).map(l => l.sub))).sort() : [];
+  if (filtro.sub && subsCat.indexOf(filtro.sub) < 0) filtro.sub = '';
   const q = filtro.q.trim().toLowerCase();
   const sel = ls.filter(l =>
     (!filtro.mes || l.data.slice(0, 7) === filtro.mes) &&
     (!filtro.conta || l.conta === filtro.conta || l.destino === filtro.conta) &&
     (!filtro.cat || l.cat === filtro.cat) &&
+    (!filtro.sub || l.sub === filtro.sub) &&
     (!q || [l.desc, l.cat, l.sub, l.conta, l.destino, l.por, String(l.valor).replace('.', ',')].join(' ').toLowerCase().includes(q))
   ).sort((a, b) => (b.data + b.id).localeCompare(a.data + a.id));
 
@@ -393,7 +403,8 @@ function telaExtrato() {
   let html = '<h2>Extrato</h2><div class="filters">' +
     '<select class="input" id="xMes" aria-label="Mês">' + opts([{ v: '', t: 'Todos os meses' }].concat(meses.map(m => ({ v: m, t: nomeMesCurto(m) }))), filtro.mes) + '</select>' +
     '<select class="input" id="xConta" aria-label="Conta">' + opts(D.contas.map(c => c.nome), filtro.conta, 'Todas as contas') + '</select>' +
-    '<select class="input full" id="xCat" aria-label="Categoria">' + opts(todasCats, filtro.cat, 'Todas as categorias') + '</select>' +
+    '<select class="input' + (subsCat.length ? '' : ' full') + '" id="xCat" aria-label="Categoria">' + opts(todasCats, filtro.cat, 'Todas as categorias') + '</select>' +
+    (subsCat.length ? '<select class="input" id="xSub" aria-label="Subcategoria">' + opts(subsCat, filtro.sub, 'Todas as subcategorias') + '</select>' : '') +
     '<input class="input full" id="xQ" placeholder="Buscar (descrição, valor, quem lançou)" value="' + esc(filtro.q) + '" autocomplete="off"></div>';
   html += '<div class="summary"><div class="e"><div class="k">Entradas</div><div class="v num">' + brl(ent) + '</div></div>' +
     '<div class="s"><div class="k">Saídas</div><div class="v num">' + brl(sai) + '</div></div>' +
@@ -411,9 +422,9 @@ function telaExtrato() {
   v.innerHTML = html;
   v.querySelector('#xMes').addEventListener('change', e => { filtro.mes = e.target.value; telaExtrato(); });
   v.querySelector('#xConta').addEventListener('change', e => { filtro.conta = e.target.value; telaExtrato(); });
-  v.querySelector('#xCat').addEventListener('change', e => { filtro.cat = e.target.value; telaExtrato(); });
-  let t;
-  v.querySelector('#xQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { filtro.q = e.target.value; telaExtrato(); const i = $('#xQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
+  v.querySelector('#xCat').addEventListener('change', e => { filtro.cat = e.target.value; filtro.sub = ''; telaExtrato(); });
+  const xs = v.querySelector('#xSub'); if (xs) xs.addEventListener('change', e => { filtro.sub = e.target.value; telaExtrato(); });
+  ligarBusca(v, '#xQ', x => { filtro.q = x; }, telaExtrato);
   ligarLinhas(v);
 }
 
@@ -468,7 +479,21 @@ function detalhe(id) {
 // ---- Contas a pagar
 function telaPagar() {
   const h = hoje();
-  const todas = titulos();
+  const tudo = titulos();
+  // opções dos filtros (de todas as contas, pra não sumir opção ao trocar de aba)
+  const formasUsadas = FORMAS.filter(f => tudo.some(t => t.forma === f));
+  const catsUsadas = Array.from(new Set(tudo.filter(t => t.cat).map(t => t.cat))).sort();
+  if (filtroP.cat && catsUsadas.indexOf(filtroP.cat) < 0) { filtroP.cat = ''; filtroP.sub = ''; }
+  const subsUsadas = filtroP.cat ? Array.from(new Set(tudo.filter(t => t.cat === filtroP.cat && t.sub).map(t => t.sub))).sort() : [];
+  if (filtroP.sub && subsUsadas.indexOf(filtroP.sub) < 0) filtroP.sub = '';
+  if (filtroP.forma && formasUsadas.indexOf(filtroP.forma) < 0) filtroP.forma = '';
+  const q = filtroP.q.trim().toLowerCase();
+  const filtrando = !!(filtroP.forma || filtroP.cat || q);
+  const todas = tudo.filter(t =>
+    (!filtroP.forma || t.forma === filtroP.forma) &&
+    (!filtroP.cat || t.cat === filtroP.cat) &&
+    (!filtroP.sub || t.sub === filtroP.sub) &&
+    (!q || [t.desc, t.cat, t.sub, t.forma, t.doc, t.por, String(t.valor).replace('.', ',')].join(' ').toLowerCase().includes(q)));
   const abertas = todas.filter(t => t.sit === 'Aberto');
   const soma = a => a.reduce((x, t) => x + t.valor, 0);
   const venc = abertas.filter(t => t.venc < h), sem = abertas.filter(t => t.venc >= h && diasEntre(h, t.venc) <= 7);
@@ -481,8 +506,16 @@ function telaPagar() {
     '<div><div class="k">Próx. 7 dias</div><div class="v num">' + brl(soma(sem)) + '</div></div>' +
     '<div><div class="k">Total em aberto</div><div class="v num">' + brl(soma(abertas)) + '</div></div></div>' +
     '<button class="btn" type="button" id="tNova"' + (online() ? '' : ' disabled') + '>+ Nova conta a pagar</button>' +
-    '<div class="chips">' + Object.keys(grupos).map(k => '<button class="chip" type="button" data-g="' + k + '" aria-pressed="' + (k === filtroPagar) + '">' + grupos[k] + '</button>').join('') + '</div>';
-  if (!sel.length) html += '<div class="emptybox">' + (filtroPagar === 'aberto' ? 'Nenhuma conta em aberto.' : 'Nada aqui.') + '</div>';
+    '<div class="chips">' + Object.keys(grupos).map(k => '<button class="chip" type="button" data-g="' + k + '" aria-pressed="' + (k === filtroPagar) + '">' + grupos[k] + '</button>').join('') + '</div>' +
+    '<div class="filters">' +
+    '<select class="input" id="pfForma" aria-label="Forma de pagamento">' + opts(formasUsadas, filtroP.forma, 'Todas as formas') + '</select>' +
+    '<select class="input" id="pfCat" aria-label="Categoria">' + opts(catsUsadas, filtroP.cat, 'Todas as categorias') + '</select>' +
+    (subsUsadas.length ? '<select class="input full" id="pfSub" aria-label="Subcategoria">' + opts(subsUsadas, filtroP.sub, 'Todas as subcategorias') + '</select>' : '') +
+    '<input class="input full" id="pfQ" placeholder="Buscar (fornecedor, nº, valor)" value="' + esc(filtroP.q) + '" autocomplete="off"></div>';
+  if (filtrando) html += '<div class="hint">Filtrado: ' + sel.length + ' conta' + (sel.length === 1 ? '' : 's') + ' · <b class="num">' +
+    brl(sel.reduce((x, t) => x + (t.sit === 'Pago' ? t.valorPago : t.valor), 0)) + '</b>. Os totais acima também seguem o filtro.' +
+    ' <button class="mini" type="button" id="pfLimpar" style="margin-left:6px">Limpar filtros</button></div>';
+  if (!sel.length) html += '<div class="emptybox">' + (filtrando ? 'Nada com esses filtros.' : filtroPagar === 'aberto' ? 'Nenhuma conta em aberto.' : 'Nada aqui.') + '</div>';
   else {
     html += '<div class="list">';
     let mes = '';
@@ -504,6 +537,11 @@ function telaPagar() {
   v.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { filtroPagar = b.dataset.g; telaPagar(); }));
   v.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => acoesTitulo(b.dataset.t)));
   v.querySelector('#tNova').addEventListener('click', () => formTitulo(null));
+  v.querySelector('#pfForma').addEventListener('change', e => { filtroP.forma = e.target.value; telaPagar(); });
+  v.querySelector('#pfCat').addEventListener('change', e => { filtroP.cat = e.target.value; filtroP.sub = ''; telaPagar(); });
+  const ps = v.querySelector('#pfSub'); if (ps) ps.addEventListener('change', e => { filtroP.sub = e.target.value; telaPagar(); });
+  const pl = v.querySelector('#pfLimpar'); if (pl) pl.addEventListener('click', () => { filtroP.forma = filtroP.cat = filtroP.sub = filtroP.q = ''; telaPagar(); });
+  ligarBusca(v, '#pfQ', x => { filtroP.q = x; }, telaPagar);
 }
 
 function formTitulo(t) {
@@ -610,7 +648,10 @@ function acoesTitulo(id) {
 // ---- Cheques
 function telaCheques() {
   const h = hoje();
-  const todos = lancs().filter(ehChequeRecebido).map(l => Object.assign(l, { sit: l.sit || 'Em caixa' }));
+  const todosCh = lancs().filter(ehChequeRecebido).map(l => Object.assign(l, { sit: l.sit || 'Em caixa' }));
+  const clientes = Array.from(new Set(todosCh.map(l => (l.desc || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  if (filtroCli && clientes.indexOf(filtroCli) < 0) filtroCli = '';
+  const todos = todosCh.filter(l => !filtroCli || (l.desc || '').trim() === filtroCli);
   const grupos = {
     caixa: { t: 'Em caixa', f: l => l.sit === 'Em caixa' || l.sit === 'Depositado' },
     compensados: { t: 'Compensados', f: l => l.sit === 'Compensado' },
@@ -627,7 +668,9 @@ function telaCheques() {
   let html = '<h2>Cheques recebidos</h2><div class="summary"><div class="e"><div class="k">Em caixa</div><div class="v num">' + brl(tot) + '</div></div>' +
     '<div><div class="k">Até 7 dias</div><div class="v num">' + brl(sem7) + '</div></div>' +
     '<div><div class="k">Quantidade</div><div class="v num">' + emCaixa.length + '</div></div></div>' +
-    '<div class="chips">' + Object.keys(grupos).map(k => '<button class="chip" type="button" data-g="' + k + '" aria-pressed="' + (k === filtroCheque) + '">' + grupos[k].t + '</button>').join('') + '</div>';
+    '<div class="chips">' + Object.keys(grupos).map(k => '<button class="chip" type="button" data-g="' + k + '" aria-pressed="' + (k === filtroCheque) + '">' + grupos[k].t + '</button>').join('') + '</div>' +
+    '<div class="filters"><select class="input full" id="chCli" aria-label="Cliente">' + opts(clientes, filtroCli, 'Todos os clientes') + '</select></div>';
+  if (filtroCli) html += '<div class="hint">Só os cheques de <b>' + esc(filtroCli) + '</b>: ' + sel.length + ' nesta aba · <b class="num">' + brl(sel.reduce((s, l) => s + l.valor, 0)) + '</b>. Os totais acima também.</div>';
   if (!sel.length) html += '<div class="emptybox">Nenhum cheque aqui.</div>';
   else {
     html += '<div class="list">' + sel.map(l => {
@@ -644,6 +687,7 @@ function telaCheques() {
   const v = $('#v-cheques');
   v.innerHTML = html;
   v.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { filtroCheque = b.dataset.g; telaCheques(); }));
+  v.querySelector('#chCli').addEventListener('change', e => { filtroCli = e.target.value; telaCheques(); });
   v.querySelectorAll('[data-ch]').forEach(b => b.addEventListener('click', () => acoesCheque(b.dataset.ch)));
   v.querySelector('#chNovo').addEventListener('click', () => { form = novoForm('Cheque'); irPara('lancar'); });
 }
