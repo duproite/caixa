@@ -311,13 +311,14 @@ function telaLancar() {
 
   if (f.tipo === 'Cheque') {
     html += '<div class="row2"><div class="field"><label class="label" for="fData">Recebido em</label><input class="input" type="date" id="fData" value="' + esc(f.data) + '"></div>' +
-      '<div class="field"><label class="label" for="fBom">Bom para</label><input class="input" type="date" id="fBom" value="' + esc(f.bomPara) + '"></div></div>';
+      '<div class="field"><label class="label" for="fBom">Bom para</label><input class="input" type="date" id="fBom" value="' + esc(f.bomPara) + '"></div></div>' +
+      '<div class="hint" style="margin-top:-8px">Fica em "Cheques em caixa". Quando você marcar Compensou, entra no banco como Recebimentos › Cheque cliente.</div>';
   } else {
     html += '<div class="row2"><div class="field"><label class="label" for="fData">' + (ehCartao ? 'Data da compra' : 'Data') + '</label><input class="input" type="date" id="fData" value="' + esc(f.data) + '"></div>' +
       (ehCartao && f.tipo === 'Saída' && !f.editando ? '<div class="field"><label class="label" for="fParc">Parcelas</label><select class="input" id="fParc">' + opts(Array.from({ length: 24 }, (_, i) => ({ v: String(i + 1), t: i ? (i + 1) + 'x' : 'À vista' })), String(f.parcelas)) + '</select></div>' : '<div></div>') + '</div>';
   }
 
-  if (f.tipo !== 'Transferência') {
+  if (f.tipo !== 'Transferência' && f.tipo !== 'Cheque') {
     const obrig = f.tipo === 'Saída';
     html += '<div class="row2"><div class="field"><label class="label" for="fCat">Categoria' + (obrig ? '' : ' (opcional)') + '</label><select class="input" id="fCat">' + opts(lc.map(c => c.cat), f.cat, obrig ? 'Escolha…' : '—') + '</select></div>' +
       (catSel && catSel.subs.length ? '<div class="field"><label class="label" for="fSub">Subcategoria</label><select class="input" id="fSub">' + opts(catSel.subs, f.sub, 'Escolha…') + '</select></div>' : '<div></div>') + '</div>';
@@ -368,7 +369,7 @@ function telaLancar() {
     if (err.textContent) return;
     const l = {
       tipo: f.tipo === 'Cheque' ? 'Entrada' : f.tipo, conta: f.conta, destino: f.tipo === 'Transferência' ? f.destino : '',
-      data: f.data, valor: valor, cat: f.tipo === 'Transferência' ? '' : f.cat, sub: f.tipo === 'Transferência' ? '' : f.sub,
+      data: f.data, valor: valor, cat: f.tipo === 'Transferência' || f.tipo === 'Cheque' ? '' : f.cat, sub: f.tipo === 'Transferência' || f.tipo === 'Cheque' ? '' : f.sub,
       desc: f.desc, bomPara: f.tipo === 'Cheque' ? f.bomPara : '', parcelas: f.parcelas
     };
     const btn = v.querySelector('#fSalvar');
@@ -406,6 +407,7 @@ function telaExtrato() {
 
   let ent = 0, sai = 0;
   sel.forEach(l => {
+    if (ehChequeRecebido(l) && filtro.conta !== l.conta) return; // conta quando compensa (entrada no banco)
     if (l.tipo === 'Entrada') ent += l.valor;
     else if (l.tipo === 'Saída') sai += l.valor;
     else if (filtro.conta) { if (l.destino === filtro.conta) ent += l.valor; else sai += l.valor; }
@@ -420,7 +422,7 @@ function telaExtrato() {
   html += '<div class="summary"><div class="e"><div class="k">Entradas</div><div class="v num">' + brl(ent) + '</div></div>' +
     '<div class="s"><div class="k">Saídas</div><div class="v num">' + brl(sai) + '</div></div>' +
     '<div><div class="k">' + sel.length + ' lançamento' + (sel.length === 1 ? '' : 's') + '</div><div class="v num">' + brl(ent - sai) + '</div></div></div>';
-  if (!filtro.conta) html += '<div class="hint" style="margin-top:-8px">Transferências (pagamento de fatura, compensação de cheque) não entram nos totais. Escolha uma conta pra ver o movimento dela.</div>';
+  if (!filtro.conta) html += '<div class="hint" style="margin-top:-8px">Transferências e cheques ainda não compensados não entram nos totais (o cheque entra quando compensa). Escolha uma conta pra ver o movimento dela.</div>';
 
   if (!sel.length) html += '<div class="emptybox">Nada com esses filtros.</div>';
   else {
@@ -729,7 +731,7 @@ function acoesCheque(id) {
       '<button class="btn sm ghost" type="button" data-a="devolver" style="color:var(--danger)">Voltou (devolvido)</button></div>';
     html += '<div id="aForm"></div>';
   } else {
-    html += '<div class="hint">' + (sit === 'Compensado' ? 'Já entrou no banco (transferência gerada).' : sit === 'Repassado' ? 'Saiu como pagamento (saída gerada).' : 'Fora do saldo de cheques.') + ' Se foi engano, volte para "Em caixa": o lançamento gerado é desfeito.</div>' +
+    html += '<div class="hint">' + (sit === 'Compensado' ? 'Já entrou no banco (entrada em Recebimentos › Cheque cliente).' : sit === 'Repassado' ? 'Saiu como pagamento (saída gerada).' : 'Fora do saldo de cheques.') + ' Se foi engano, volte para "Em caixa": o lançamento gerado é desfeito.</div>' +
       '<div class="btns"><button class="btn sm ghost" type="button" data-a="voltar">Voltar para "Em caixa"</button></div>';
   }
   html += '<div class="err" id="aErr" role="alert"></div><div class="btns"><button class="btn sm ghost" data-fechar type="button" style="margin-left:auto">Fechar</button></div>';
@@ -786,7 +788,7 @@ function acoesCheque(id) {
 function telaResumo() {
   const ls = lancs();
   const meses = Array.from(new Set(ls.map(l => l.data.slice(0, 7)).concat([hoje().slice(0, 7)]))).sort().reverse();
-  const doMes = ls.filter(l => l.data.slice(0, 7) === mesResumo);
+  const doMes = ls.filter(l => l.data.slice(0, 7) === mesResumo && !ehChequeRecebido(l)); // cheque conta quando compensa (entrada no banco)
   const agrupar = tipo => {
     const m = {};
     doMes.filter(l => l.tipo === tipo).forEach(l => {
@@ -808,7 +810,7 @@ function telaResumo() {
     '<div class="summary"><div class="e"><div class="k">Entradas</div><div class="v num">' + brl(tE) + '</div></div>' +
     '<div class="s"><div class="k">Saídas</div><div class="v num">' + brl(tS) + '</div></div>' +
     '<div><div class="k">Resultado</div><div class="v num"' + (tE - tS < 0 ? ' style="color:var(--danger)"' : '') + '>' + brl(tE - tS) + '</div></div></div>' +
-    '<div class="hint" style="margin-top:-8px">Gastos no cartão contam na data da compra (parcelado: cada parcela no seu mês). Pagamento de fatura e compensação de cheque são transferências e não entram aqui.</div>' +
+    '<div class="hint" style="margin-top:-8px">Gastos no cartão contam na data da compra (parcelado: cada parcela no seu mês). Cheque recebido entra aqui só quando compensa (Recebimentos › Cheque cliente). Pagamento de fatura é transferência e não entra.</div>' +
     '<div class="twocol"><div class="view"><h3>Saídas por categoria</h3>' + bloco(sai, tS, false) + '</div>' +
     '<div class="view"><h3>Entradas por categoria</h3>' + bloco(ent, tE, true) + '</div></div>';
   const v = $('#v-resumo');
