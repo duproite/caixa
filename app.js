@@ -317,7 +317,7 @@ function telaLancar() {
   if (f.tipo === 'Cheque') {
     html += '<div class="row2"><div class="field"><label class="label" for="fData">Recebido em</label><input class="input" type="date" id="fData" value="' + esc(f.data) + '"></div>' +
       '<div class="field"><label class="label" for="fBom">Bom para</label><input class="input" type="date" id="fBom" value="' + esc(f.bomPara) + '"></div></div>' +
-      '<div class="hint" style="margin-top:-8px">Fica em "Cheques em caixa". Quando você marcar Compensou, entra no banco como Recebimentos › Cheque cliente.</div>';
+      '<div class="hint" style="margin-top:-8px">Fica em "Cheques em caixa". Quando você marcar Compensou, entra no banco na subcategoria Cheque cliente.</div>';
   } else {
     html += '<div class="row2"><div class="field"><label class="label" for="fData">' + (ehCartao ? 'Data da compra' : 'Data') + '</label><input class="input" type="date" id="fData" value="' + esc(f.data) + '"></div>' +
       (ehCartao && f.tipo === 'Saída' && !f.editando ? '<div class="field"><label class="label" for="fParc">Parcelas</label><select class="input" id="fParc">' + opts(Array.from({ length: 24 }, (_, i) => ({ v: String(i + 1), t: i ? (i + 1) + 'x' : 'À vista' })), String(f.parcelas)) + '</select></div>' : '<div></div>') + '</div>';
@@ -738,7 +738,7 @@ function acoesCheque(id) {
       '<button class="btn sm ghost" type="button" data-a="devolver" style="color:var(--danger)">Voltou (devolvido)</button></div>';
     html += '<div id="aForm"></div>';
   } else {
-    html += '<div class="hint">' + (sit === 'Compensado' ? 'Já entrou no banco (entrada em Recebimentos › Cheque cliente).' : sit === 'Repassado' ? 'Saiu como pagamento (saída gerada).' : 'Fora do saldo de cheques.') + ' Se foi engano, volte para "Em caixa": o lançamento gerado é desfeito.</div>' +
+    html += '<div class="hint">' + (sit === 'Compensado' ? 'Já entrou no banco (entrada em Cheque cliente).' : sit === 'Repassado' ? 'Saiu como pagamento (saída gerada).' : 'Fora do saldo de cheques.') + ' Se foi engano, volte para "Em caixa": o lançamento gerado é desfeito.</div>' +
       '<div class="btns"><button class="btn sm ghost" type="button" data-a="voltar">Voltar para "Em caixa"</button></div>';
   }
   html += '<div class="err" id="aErr" role="alert"></div><div class="btns"><button class="btn sm ghost" data-fechar type="button" style="margin-left:auto">Fechar</button></div>';
@@ -817,7 +817,7 @@ function telaResumo() {
     '<div class="summary"><div class="e"><div class="k">Entradas</div><div class="v num">' + brl(tE) + '</div></div>' +
     '<div class="s"><div class="k">Saídas</div><div class="v num">' + brl(tS) + '</div></div>' +
     '<div><div class="k">Resultado</div><div class="v num"' + (tE - tS < 0 ? ' style="color:var(--danger)"' : '') + '>' + brl(tE - tS) + '</div></div></div>' +
-    '<div class="hint" style="margin-top:-8px">Gastos no cartão contam na data da compra (parcelado: cada parcela no seu mês). Cheque recebido entra aqui só quando compensa (Recebimentos › Cheque cliente). Pagamento de fatura é transferência e não entra.</div>' +
+    '<div class="hint" style="margin-top:-8px">Gastos no cartão contam na data da compra (parcelado: cada parcela no seu mês). Cheque recebido entra aqui só quando compensa (subcategoria Cheque cliente). Pagamento de fatura é transferência e não entra.</div>' +
     '<div class="twocol"><div class="view"><h3>Saídas por categoria</h3>' + bloco(sai, tS, false) + '</div>' +
     '<div class="view"><h3>Entradas por categoria</h3>' + bloco(ent, tE, true) + '</div></div>';
   const v = $('#v-resumo');
